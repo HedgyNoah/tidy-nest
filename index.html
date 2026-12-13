@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Tidy Nest</title>
+  <meta name="description" content="A cozy little tidy-up game.">
+  <meta name="theme-color" content="#8fd3ff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tidy Nest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- ===== Home / map ===== -->
+  <section id="home" class="screen active">
+    <div class="snow" aria-hidden="true"></div>
+    <header class="home-header">
+      <h1 class="logo"><img src="assets/ui/logo.png" alt="Tidy Nest"></h1>
+    </header>
+    <p class="tagline">a cozy little tidy-up game</p>
+    <p class="dedication" id="dedication"></p>
+
+    <div class="panel map-panel">
+      <div class="panel-title outlined">Rooms</div>
+      <div class="level-grid" id="levelGrid"></div>
+    </div>
+
+    <button class="round-btn play-btn" id="playBtn"><img src="assets/ui/play.png" alt=""><span class="outlined">Play</span></button>
+
+    <div class="install-hint" id="installHint" hidden>
+      <span>Keep it on your phone: tap <b>Share</b> <span class="share-glyph">⬆︎</span> then <b>Add to Home Screen</b></span>
+      <button class="hint-close" id="hintClose" aria-label="Close">×</button>
+    </div>
+  </section>
+
+  <!-- ===== Game ===== -->
+  <section id="game" class="screen">
+    <div class="backdrop" id="backdrop" aria-hidden="true"><img alt=""></div>
+    <header class="game-header">
+      <button class="icon-btn" id="homeBtn" aria-label="Rooms"><img src="assets/ui/back.png" alt=""></button>
+      <div class="level-title">
+        <div class="level-num outlined" id="levelNum">Room 1</div>
+        <div class="level-name outlined" id="levelName">Snowy Bedroom</div>
+      </div>
+      <button class="icon-btn" id="soundBtn" aria-label="Sound">
+        <img src="assets/ui/sound-on.png" alt="" class="on"><img src="assets/ui/sound-off.png" alt="" class="off">
+      </button>
+    </header>
+
+    <div class="orders" id="orders"></div>
+
+    <div class="stage-wrap" id="stageWrap">
+      <div class="stage" id="stage"></div>
+    </div>
+
+    <div class="tray-area">
+      <div class="tray" id="tray"></div>
+    </div>
+  </section>
+
+  <!-- flying tray items live above everything -->
+  <div id="fly" aria-hidden="true"></div>
+
+  <!-- ===== Popups ===== -->
+  <div class="modal" id="modal" hidden>
+    <div class="popup" id="popup">
+      <div class="popup-title outlined" id="popupTitle"></div>
+      <div class="popup-body" id="popupBody"></div>
+      <div class="popup-buttons" id="popupButtons"></div>
+    </div>
+  </div>
+  <div id="confetti" aria-hidden="true"></div>
+
+  <script src="js/art.js"></script>
+  <script src="js/stages.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/shapes.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

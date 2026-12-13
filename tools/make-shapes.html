@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- Regenerates js/shapes.js after an item's art changes in js/art.js.
+     Open http://127.0.0.1:8765/tools/make-shapes.html on the local server,
+     then copy the text below into js/shapes.js (replacing everything). -->
+<meta charset="utf-8"><title>Make shapes</title>
+<body style="font-family: system-ui; margin: 16px">
+<p>Copy all of this into <code>js/shapes.js</code>, then run <code>node tools/check-levels.js</code>.</p>
+<textarea id="out" style="width: 100%; height: 80vh; font: 12px monospace"></textarea>
+<script src="../js/art.js"></script>
+<script>
+(async () => {
+  const N = 128, masks = {};
+  for (const [type, it] of Object.entries(window.ART.ITEMS)) {
+    const img = new Image(); // a PNG is traced as-is; a code drawing is rendered first
+    img.src = it.src ? '../' + it.src : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(it.svg.replace('<svg ', `<svg width="${N * 4}" height="${N * 4}" `));
+    await img.decode();
+    const c = document.createElement('canvas'); c.width = c.height = N * 4;
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0, N * 4, N * 4);
+    const d = x.getImageData(0, 0, N * 4, N * 4).data, bits = new Uint8Array(N * N / 8);
+    for (let gy = 0; gy < N; gy++) for (let gx = 0; gx < N; gx++) {
+      // a cell counts as painted when at least half of its 16 sub-pixels are; this keeps the
+      // outline true to the picture (no growing), so near-misses don't count as covering
+      let painted = 0;
+      for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++)
+        if (d[((gy * 4 + sy) * N * 4 + gx * 4 + sx) * 4 + 3] > 127) painted++;
+      if (painted >= 8) { const k = gy * N + gx; bits[k >> 3] |= 1 << (k & 7); }
+    }
+    masks[type] = btoa(Array.from(bits, (b) => String.fromCharCode(b)).join(''));
+  }
+  document.getElementById('out').value = `/* Tidy Nest — the painted outline of each item, as a ${N}x${N} grid (generated from js/art.js).
+   Used to decide exactly which items are underneath others. If you change an item's art,
+   regenerate this file: open tools/make-shapes.html on the local server and follow it. */
+(function (root) {
+  const SHAPES = { size: ${N}, masks: ${JSON.stringify(masks, null, 2).replace(/\n/g, '\n  ')} };
+  root.TidyShapes = SHAPES;
+  if (typeof module !== 'undefined' && module.exports) module.exports = SHAPES;
+})(typeof window !== 'undefined' ? window : globalThis);
+`;
+})();
+</script>
