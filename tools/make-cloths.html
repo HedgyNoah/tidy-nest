@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<!-- Draws every draped cloth, the folded-cloth icons and the helper buttons, and lists where each
+     cloth hangs. Run it with: node tools/make-cloths.js
+
+     How the "hanging" look works: a cloth is one flat picture, but every pixel is worked out from
+     a flat piece of fabric laid on the furniture. Fabric inside the edge is seen lying down
+     (squashed, like the oval table top). Fabric past the edge falls straight down instead, with
+     folds that grow towards the hem, a bright crease along the edge and a shadow just below it. -->
+<meta charset="utf-8"><title>Make cloths</title>
+<body>
+<script>
+const PLUM = [84, 30, 58], CREAM = [255, 246, 228];
+/* The oval table, in room-picture pixels. It is drawn at the same spot in every room. */
+const TABLE = { cx: 466, cy: 1068, rx: 399, ry: 199 };
+const FALL = 0.9; // how long a hanging piece looks compared with the same piece lying sideways
+
+/* ---------- fabric ---------- */
+const mod = (a, n) => ((a % n) + n) % n;
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+function flake(u, v, r) { // six-armed snowflake centred on 0,0
+  const d = Math.hypot(u, v); if (d > r) return false;
+  const a = mod(Math.atan2(v, u), Math.PI / 3) - Math.PI / 6, along = d * Math.cos(a), off = Math.abs(d * Math.sin(a));
+  return off < r * 0.12 || (Math.abs(along - r * 0.62) < r * 0.1 && off < r * 0.34) || d < r * 0.24;
+}
+// each takes a spot on the fabric (u, v in picture pixels) and returns its colour
+const FABRIC = {
+  bedroom(u, v) {
+    const row = Math.floor(v / 46), x = mod(u + (row % 2) * 26, 52) - 26, y = mod(v, 46) - 23;
+    if (flake(x, y, 14)) return CREAM;
+    return [240, 116, 146];
+  },
+  livingRoom(u, v) {
+    const band = (t) => { const m = mod(t, 64); return m < 22 ? 1 : 0; }, line = (t) => { const m = mod(t, 64); return m > 41 && m < 46; };
+    const g = band(u) + band(v);
+    let c = g === 2 ? [66, 132, 98] : g ? [172, 70, 74] : [226, 66, 74];
+    if (line(u) || line(v)) c = mix(c, [255, 218, 128], 0.8);
+    return c;
+  },
+  kitchen(u, v) {
+    const a = mod(u, 44) < 22, b = mod(v, 44) < 22;
+    return a && b ? [226, 62, 66] : a || b ? [246, 150, 142] : [255, 244, 232];
+  },
+  bathroom(u, v) {
+    const m = mod(u, 48);
+    if (m < 20) return [112, 204, 200];
+    if (m > 31 && m < 37) return [246, 168, 200];
+    return [250, 250, 246];
+  },
+  garden(u, v) {
+    const m = mod(v, 96);
+    if (m < 8 || (m > 50 && m < 58)) return CREAM;
+    if (m >= 8 && m <= 50) return flake(mod(u, 50) - 25, m - 29, 16) ? CREAM : [70, 108, 188];
+    const z = Math.abs(mod(u, 26) - 13); // zigzag row
+    return Math.abs(m - 68 - z) < 5 ? [255, 206, 112] : [70, 108, 188];
+  },
+};
+
+/* ---------- where each cloth hangs ---------- */
+/* table cloths: centre (x, y) and half sizes in table radii, turned by `turn` degrees.
+   ledge cloths: hang over a straight edge at picture y `edge`, from x0 to x1, lying back to `back`
+   and falling to `hem`. `layer` is where it comes in the drawing order: a table cloth just under everything standing on
+   the table, see UNDER in js/rules.js. */
+const RUNNER = { kind: 'table', x: -0.47, y: 0.36, hw: 0.2, hh: 0.86, turn: 7, layer: 870 };
+const CORNER = { kind: 'table', x: 0.2, y: 0.52, hw: 0.51, hh: 0.51, turn: 45, layer: 868 };
+const CLOTHS = {
+  'bedroom-runner': { room: 'bedroom', ...RUNNER },
+  'bedroom-corner': { room: 'bedroom', ...CORNER },
+  'bedroom-sill': { room: 'bedroom', kind: 'ledge', x0: 385, x1: 545, back: 500, edge: 514, hem: 660, layer: 479 },
+  'livingRoom-runner': { room: 'livingRoom', ...RUNNER, x: 0.46, turn: -7 },
+  'livingRoom-corner': { room: 'livingRoom', ...CORNER, x: -0.2 },
+  'livingRoom-sofa': { room: 'livingRoom', kind: 'ledge', x0: 165, x1: 305, back: 560, edge: 612, hem: 735, layer: 602 },
+  'kitchen-runner': { room: 'kitchen', ...RUNNER },
+  'kitchen-corner': { room: 'kitchen', ...CORNER },
+  'kitchen-counter': { room: 'kitchen', kind: 'ledge', x0: 655, x1: 800, back: 526, edge: 562, hem: 710, layer: 520 },
+  'bathroom-runner': { room: 'bathroom', ...RUNNER, x: 0.46, turn: -7 },
+  'bathroom-corner': { room: 'bathroom', ...CORNER, x: -0.2 },
+  'bathroom-tub': { room: 'bathroom', kind: 'ledge', x0: 235, x1: 375, back: 562, edge: 590, hem: 730, layer: 560 },
+  'garden-runner': { room: 'garden', ...RUNNER, x: -0.56, hw: 0.18 },
+  'garden-corner': { room: 'garden', ...CORNER, x: 0.04, y: 0.56, hw: 0.5, hh: 0.5 },
+  'garden-end': { room: 'garden', ...RUNNER, x: 0.62, hw: 0.17, turn: -9, layer: 866 },
+};
+
+/* ---------- from picture pixel back to fabric ---------- */
+/* Returns { u, v } on the fabric (picture px from its centre), hang (0 lying, else px below the
+   edge) and fold (-1 valley … 1 ridge), or null when the furniture isn't covered there. */
+function onTable(c, px, py) {
+  const { cx, cy, rx, ry } = TABLE;
+  let X = (px - cx) / rx, Y = (py - cy) / ry, hang = 0, fold = 0;
+  if (X * X + Y * Y > 1) { // past the edge: find which edge point this fell from
+    if (Math.abs(X) > 0.955 || py < cy) return null; // at the very ends the edge runs away from us
+    let x = X, d = 0;
+    for (let i = 0; i < 5; i++) {
+      const sin = Math.sqrt(Math.max(0, 1 - x * x));
+      d = (py - (cy + sin * ry)) / (rx * FALL);
+      const a = Math.atan2(sin, x), grow = Math.min(1, Math.max(0, d) / 0.3);
+      fold = Math.sin(a * 23 + c.x * 5) * grow;
+      x = Math.max(-0.999, Math.min(0.999, X - 0.012 * Math.cos(a * 23 + c.x * 5) * grow));
+      d -= fold * 0.016;
+    }
+    const sin = Math.sqrt(1 - x * x);
+    hang = Math.max(0.01, d * rx * FALL);
+    X = x; Y = sin + Math.max(0, d); // it falls straight, so its width stays the same
+  }
+  const t = (-c.turn * Math.PI) / 180, dx = X - c.x, dy = Y - c.y;
+  return { u: (dx * Math.cos(t) - dy * Math.sin(t)) * rx, v: (dx * Math.sin(t) + dy * Math.cos(t)) * rx, hang, fold, hw: c.hw * rx, hh: c.hh * rx };
+}
+function onLedge(c, px, py) {
+  const mid = (c.x0 + c.x1) / 2, hw = (c.x1 - c.x0) / 2, top = c.edge - c.back, lie = top * 1.7, drop = c.hem - c.edge;
+  let v, hang = 0, fold = 0, u = px - mid;
+  if (py <= c.edge) v = ((py - c.edge) / top) * lie;
+  else {
+    const grow = Math.min(1, (py - c.edge) / (drop * 0.7)), phase = (u / hw) * 8.2 + 0.7;
+    fold = Math.sin(phase) * grow;
+    u = (u - 3 * Math.cos(phase) * grow) * (1 - 0.06 * grow * (py - c.edge) / drop); // flares a little
+    v = py - c.edge - fold * 5;
+    hang = Math.max(0.01, v);
+  }
+  return { u, v: v - (drop - lie) / 2, hang, fold, hw, hh: (drop + lie) / 2 };
+}
+
+const LACE = 17, SCALLOP = 26;
+function paint(c, px, py) {
+  const s = (c.kind === 'table' ? onTable : onLedge)(c, px, py);
+  if (!s) return null;
+  const eu = s.hw - Math.abs(s.u), ev = s.hh - Math.abs(s.v), e = Math.min(eu, ev), along = eu < ev ? s.v : s.u;
+  const bump = Math.abs(Math.sin((along / SCALLOP) * Math.PI));
+  if (e < 7 - 9 * bump) return null; // scalloped edge
+  let col;
+  if (e < LACE) {
+    const hx = mod(along, SCALLOP) - SCALLOP / 2, hy = e - 8;
+    col = hx * hx + hy * hy < 11 ? [226, 178, 176] : CREAM;
+  } else if (e < LACE + 3) col = mix(FABRIC[c.room](s.u, s.v), PLUM, 0.45);
+  else col = FABRIC[c.room](s.u, s.v);
+  let light = 1;
+  if (!s.hang) light = 1.02;
+  else {
+    light = s.hang < 5 ? 1.16 : 0.82 + 0.12 * Math.min(1, s.hang / 60); // bright crease, then shade under it
+    light += s.hang < 5 ? 0 : s.fold > 0.45 ? 0.09 : s.fold < -0.5 ? -0.13 : 0;
+  }
+  return col.map((v) => Math.max(0, Math.min(255, light > 1 ? v + (255 - v) * (light - 1) * 2 : v * light + PLUM[0] * 0.12 * (1 - light))));
+}
+
+/* ---------- drawing ---------- */
+const canvas = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+/* Adds the thick plum outline and a soft shadow behind a cut-out picture. */
+function outlined(src, width, shadow) {
+  const W = src.width, sil = canvas(W), sx = sil.getContext('2d');
+  sx.drawImage(src, 0, 0); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = `rgb(${PLUM})`; sx.fillRect(0, 0, W, W);
+  const ring = canvas(W), rx = ring.getContext('2d');
+  for (let a = 0; a < 40; a++) rx.drawImage(sil, Math.cos((a / 40) * 2 * Math.PI) * width, Math.sin((a / 40) * 2 * Math.PI) * width);
+  const out = canvas(W), x = out.getContext('2d');
+  if (shadow) { x.save(); x.globalAlpha = 0.3; x.filter = `blur(${width * 1.4}px)`; x.drawImage(ring, width * 0.6, width * 2.2); x.restore(); }
+  x.drawImage(ring, 0, 0); x.drawImage(src, 0, 0);
+  return out;
+}
+const scaled = (src, w) => { const c = canvas(w), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, w); return c; };
+
+function drawCloth(c) {
+  const probe = 3; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; // find how much room it takes
+  for (let y = 400; y < 1672; y += probe) for (let x = 0; x < 941; x += probe) if (paint(c, x, y)) {
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const side = Math.max(x1 - x0, y1 - y0) + 44, left = (x0 + x1 - side) / 2, top = (y0 + y1 - side) / 2;
+  const N = 1280, src = canvas(N), g = src.getContext('2d'), img = g.createImageData(N, N), k = side / N;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const p = paint(c, left + (i + 0.5) * k, top + (j + 0.5) * k);
+    if (p) { const o = (j * N + i) * 4; img.data[o] = p[0]; img.data[o + 1] = p[1]; img.data[o + 2] = p[2]; img.data[o + 3] = 255; }
+  }
+  g.putImageData(img, 0, 0);
+  foldLines(c, g, left, top, k);
+  return { pic: scaled(outlined(src, 5 / k, true), 640), left, top, side };
+}
+/* A few thin plum creases rising from the hem: the cartoon shorthand for hanging fabric. */
+function foldLines(c, g, left, top, k) {
+  g.save(); g.globalCompositeOperation = 'source-atop'; g.strokeStyle = `rgba(${PLUM},.5)`; g.lineWidth = 3.2 / k; g.lineCap = 'round';
+  const valley = (x, yTop, yEnd) => { g.beginPath(); g.moveTo((x - left) / k, (yTop - top) / k); g.quadraticCurveTo((x + 2 - left) / k, ((yTop + yEnd) / 2 - top) / k, (x - 1 - left) / k, (yEnd - top) / k); g.stroke(); };
+  const { cx, cy, rx, ry } = TABLE;
+  const xs = c.kind === 'ledge' ? [c.x0, c.x1] : [cx - rx + 4, cx + rx - 4];
+  let last = 0;
+  for (let x = xs[0]; x < xs[1]; x += 1) {
+    const edge = c.kind === 'ledge' ? c.edge : cy + ry * Math.sqrt(Math.max(0, 1 - ((x - cx) / rx) ** 2));
+    let hem = edge; while (hem < edge + 330 && paint(c, x, hem + 3)) hem += 3;
+    const len = hem - edge; if (len < 46) { last = 0; continue; }
+    const s = (c.kind === 'table' ? onTable : onLedge)(c, x, hem - 8); if (!s) continue;
+    if (last < -0.93 && s.fold > last) valley(x, edge + len * 0.34, hem - 5);
+    last = s.fold < last || last === 0 ? s.fold : 0;
+  }
+  g.restore();
+}
+
+/* The folded cloth shown in orders and in the tray: a neat stack of three folds. */
+function drawFolded(room) {
+  const N = 1024, src = canvas(N), g = src.getContext('2d'), img = g.createImageData(N, N);
+  const L = 120, R = 904, T = 270, B = 610, H = 92, skew = 90, round = 70;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    let p = null;
+    const t = (j - T) / (B - T);
+    if (t >= 0 && t <= 1) { // the top, seen lying down
+      const l = L + skew * (1 - t), r = R - skew * (1 - t);
+      if (i > l && i < r) { const u = ((i - l) / (r - l) - 0.5) * 210, v = (t - 0.5) * 150;
+        p = FABRIC[room](u, v); const e = Math.min(105 - Math.abs(u), 75 - v); if (e < 12) p = CREAM; else if (e < 15) p = mix(p, PLUM, 0.45); }
+    }
+    for (let n = 0; n < 3 && !p; n++) { // three rolled edges below it
+      const y = j - B - n * (H - 6), bulge = Math.sqrt(Math.max(0, 1 - ((y - H / 2) / (H / 2)) ** 2)) * round * 0.45;
+      if (y >= 0 && y <= H && i > L - bulge + 14 && i < R + bulge - 14) {
+        p = n === 0 ? CREAM : FABRIC[room](((i - L) / (R - L)) * 210, y * 0.28 + n * 30);
+        const s = y / H; p = p.map((v) => v * (s < 0.25 ? 1 : s < 0.65 ? 0.95 : 0.78)); if (y < 7 && n) p = PLUM;
+      }
+    }
+    if (p) { const o = (j * N + i) * 4; img.data[o] = p[0]; img.data[o + 1] = p[1]; img.data[o + 2] = p[2]; img.data[o + 3] = 255; }
+  }
+  g.putImageData(img, 0, 0);
+  return scaled(outlined(src, 22, false), 256);
+}
+
+/* ---------- helper buttons, matching the other round blue buttons ---------- */
+const ICON = {
+  undo: '<path d="M60 74 H112 A27 27 0 0 1 112 130 H78"/><path d="M80 50 L56 74 L80 98"/>',
+  shuffle: '<path d="M50 72 H68 C92 72 98 120 122 120 H138"/><path d="M50 120 H68 C92 120 98 72 122 72 H138"/><path d="M124 56 L141 72 L124 88"/><path d="M124 104 L141 120 L124 136"/>',
+  'put-back': '<path d="M96 102 V50"/><path d="M74 70 L96 47 L118 70"/><path d="M54 104 V128 Q54 138 64 138 H128 Q138 138 138 128 V104"/>',
+};
+async function button(name) {
+  const line = (w, col) => `<g fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</g>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#5fd0ff"/><stop offset="1" stop-color="#2ea3ee"/></linearGradient></defs>
+    <circle cx="96" cy="96" r="90" fill="#5a1f55"/><circle cx="96" cy="96" r="83" fill="#1f7fd0"/><circle cx="96" cy="91" r="80" fill="url(#g)"/>
+    <ellipse cx="58" cy="42" rx="19" ry="9" transform="rotate(-36 58 42)" fill="#fff" opacity=".92"/><circle cx="36" cy="63" r="5.5" fill="#fff" opacity=".9"/>
+    ${line(28, '#5a1f55')}${line(16, '#fff8ea')}</svg>`;
+  const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode();
+  const c = canvas(192); c.getContext('2d').drawImage(img, 0, 0); return c;
+}
+
+/* ---------- room pictures ---------- */
+const load = async (src) => { const i = new Image(); i.src = src; await i.decode(); const c = canvas(i.naturalWidth, i.naturalHeight); c.getContext('2d').drawImage(i, 0, 0); return c; };
+const pixels = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height);
+/* Is this pixel of the green living room part of its table (not the green rug)? */
+function tableMask(living) {
+  const { width: W, height: H, data: d } = pixels(living), m = new Uint8Array(W * H);
+  for (let y = 855; y < 1356; y++) for (let x = 55; x < 880; x++) {
+    const ex = (x - 466) / 408, inOval = (yy) => ex * ex + ((yy - 1070) / 210) ** 2 <= 1;
+    const shape = inOval(y) || (y > 1070 && Math.abs(ex) < 1 && inOval(Math.max(1070, y - 44))) || (y > 1200 && ((x > 143 && x < 252) || (x > 676 && x < 788)));
+    const o = (y * W + x) * 4, green = d[o + 1] > d[o] - 6;
+    if (shape && !green) m[y * W + x] = 1;
+  }
+  return m;
+}
+/* The bedroom picture came with a runner painted on. This wipes it off so only real, tappable
+   cloths are left: the table is symmetrical, so its clean right half is mirrored onto the left.
+   The shine on the right is skipped, or the table would have two. */
+function clearRunner(bedroom) {
+  const b = pixels(bedroom), src = b.data.slice(), W = b.width;
+  for (let y = 850; y < 1372; y++) for (let x = 40; x < 466; x++) {
+    if (((x - 466) / 424) ** 2 + ((y - 1112) / 258) ** 2 > 1) continue;
+    const from = 932 - x, shine = from > 625 && from < 800 && y > 900 && y < 985 && ((x - 466) / 372) ** 2 + ((y - 1066) / 180) ** 2 < 1;
+    for (let n = 0; n < 3; n++) b.data[(y * W + x) * 4 + n] = src[((shine ? y + 88 : y) * W + from) * 4 + n];
+  }
+  const c = canvas(W, b.height); c.getContext('2d').putImageData(b, 0, 0); return c;
+}
+/* The garden: the snowy cottage picture with the same table standing in the snow. */
+function garden(home, living, mask) {
+  const W = 941, H = 1672, out = canvas(W, H), x = out.getContext('2d'); x.drawImage(home, 0, 0, W, H);
+  x.save(); x.globalAlpha = 0.34; x.fillStyle = '#6a5bb0'; x.filter = 'blur(9px)'; x.beginPath(); x.ellipse(466, 1338, 345, 72, 0, 0, 7); x.fill(); x.restore();
+  const t = pixels(living); for (let i = 0; i < W * H; i++) t.data[i * 4 + 3] = mask[i] ? 255 : 0;
+  const c = canvas(W, H); c.getContext('2d').putImageData(t, 0, 0); 
+  // two smaller ones further back, to put things on (their places are in js/places.js)
+  for (const [cx, cy] of [[230, 588], [715, 658]]) {
+    const k = 0.36;
+    x.save(); x.globalAlpha = 0.3; x.fillStyle = '#6a5bb0'; x.filter = 'blur(5px)'; x.beginPath(); x.ellipse(cx, cy + 98, 126, 24, 0, 0, 7); x.fill(); x.restore();
+    x.drawImage(c, cx - 466 * k, cy - 1068 * k, W * k, H * k);
+  }
+  x.drawImage(c, 0, 0);
+  x.fillStyle = '#e9e6ff'; x.strokeStyle = '#8f86d6'; x.lineWidth = 4; // little drifts around the legs
+  for (const lx of [198, 731]) { x.beginPath(); x.ellipse(lx, 1350, 74, 17, 0, Math.PI, 0); x.quadraticCurveTo(lx, 1372, lx - 74, 1350); x.fill(); x.beginPath(); x.ellipse(lx, 1350, 74, 17, 0, Math.PI, 0); x.stroke(); }
+  return out;
+}
+
+function maskOf(pic) { // same rule as tools/make-shapes.html
+  const N = 128, S = 4, d = pixels(scaled(pic, N * S)).data, bits = new Uint8Array((N * N) / 8);
+  for (let gy = 0; gy < N; gy++) for (let gx = 0; gx < N; gx++) {
+    let n = 0; for (let a = 0; a < S; a++) for (let b = 0; b < S; b++) if (d[((gy * S + a) * N * S + gx * S + b) * 4 + 3] > 127) n++;
+    if (n >= 8) bits[(gy * N + gx) >> 3] |= 1 << (gx & 7);
+  }
+  return btoa(Array.from(bits, (b) => String.fromCharCode(b)).join(''));
+}
+
+/* Everything as { files: { path: dataURL }, looks }. `sources` are data URLs from make-cloths.js. */
+async function make(sources) {
+  const files = {}, looks = {}, U = 771 / 400, unit = (px, o) => +((px - o) / U).toFixed(2);
+  for (const [id, c] of Object.entries(CLOTHS)) {
+    const { pic, left, top, side } = drawCloth(c), src = `assets/cloths/${id}.png`;
+    files[src] = pic.toDataURL('image/png');
+    looks[id] = { room: c.room, src, x: unit(left + side / 2, 85), y: unit(top + side / 2, 440), s: +(side / U).toFixed(2), layer: unit(c.layer, 440), mask: maskOf(pic) };
+  }
+  for (const room of Object.keys(FABRIC)) files[`assets/items/cloth-${room}.png`] = drawFolded(room).toDataURL('image/png');
+  for (const n of Object.keys(ICON)) files[`assets/ui/${n}.png`] = (await button(n)).toDataURL('image/png');
+  const [living, bedroom, home] = await Promise.all([sources.living, sources.bedroom, sources.home].map(load)), mask = tableMask(living);
+  files['assets/rooms/bedroom.jpg'] = clearRunner(bedroom).toDataURL('image/jpeg', 0.86);
+  files['assets/rooms/garden.jpg'] = garden(home, living, mask).toDataURL('image/jpeg', 0.86);
+  return { files, looks };
+}
+</script>

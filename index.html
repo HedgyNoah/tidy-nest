@@ -6,6 +6,7 @@
   <title>Tidy Nest</title>
   <meta name="description" content="A cozy little tidy-up game.">
   <meta name="theme-color" content="#8fd3ff">
+  <meta name="color-scheme" content="light dark"><!-- the art is the same day and night; this stops Safari recolouring it in dark mode -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -30,7 +31,10 @@
       <div class="level-grid" id="levelGrid"></div>
     </div>
 
-    <button class="round-btn play-btn" id="playBtn"><img src="assets/ui/play.png" alt=""><span class="outlined">Play</span></button>
+    <div class="play-row">
+      <button class="round-btn play-btn" id="playBtn"><img src="assets/ui/play.png" alt=""><span class="outlined">Play</span></button>
+      <button class="letter-btn" id="letterBtn" aria-label="Read your letter" hidden><img src="assets/ui/heart.png" alt=""></button>
+    </div>
 
     <div class="install-hint" id="installHint" hidden>
       <span>Keep it on your phone: tap <b>Share</b> <span class="share-glyph">⬆︎</span> then <b>Add to Home Screen</b></span>
@@ -58,6 +62,12 @@
       <div class="stage" id="stage"></div>
     </div>
 
+    <div class="helpers">
+      <button class="helper" data-helper="undo"><img src="assets/ui/undo.png" alt=""><span class="count"></span></button>
+      <button class="helper" data-helper="shuffle"><img src="assets/ui/shuffle.png" alt=""><span class="count"></span></button>
+      <button class="helper" data-helper="putBack"><img src="assets/ui/put-back.png" alt=""><span class="count"></span></button>
+    </div>
+
     <div class="tray-area">
       <div class="tray" id="tray"></div>
     </div>
@@ -80,7 +90,11 @@
   <script src="js/stages.js"></script>
   <script src="js/levels.js"></script>
   <script src="js/shapes.js"></script>
+  <script src="js/cloths.js"></script>
+  <script src="js/places.js"></script>
   <script src="js/rules.js"></script>
+  <script src="js/players.js"></script>
+  <script src="js/gift.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

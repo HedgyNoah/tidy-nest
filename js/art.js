@@ -26,6 +26,13 @@
     pottedPlant: ['Potted Plant', 'potted-plant'], sponge: ['Sponge', 'sponge'], handMirror: ['Hand Mirror', 'hand-mirror'],
     showerCap: ['Shower Cap', 'shower-cap'], perfume: ['Perfume', 'perfume'], bathBomb: ['Bath Bomb', 'bath-bomb'],
   };
+  // Draped cloths, one kind per room: this is the folded picture for orders and the tray.
+  // The hanging pictures and where they hang are in js/cloths.js (tools/make-cloths.js draws both).
+  Object.assign(PNG, {
+    'cloth-bedroom': ['Snowflake Cloth', 'cloth-bedroom'], 'cloth-livingRoom': ['Tartan Cloth', 'cloth-livingRoom'],
+    'cloth-kitchen': ['Gingham Cloth', 'cloth-kitchen'], 'cloth-bathroom': ['Striped Cloth', 'cloth-bathroom'],
+    'cloth-garden': ['Winter Cloth', 'cloth-garden'],
+  });
   const ITEMS = {};
   for (const [type, [name, file]] of Object.entries(PNG)) {
     const src = `assets/items/${file}.png`;
@@ -33,17 +40,18 @@
   }
 
   /* Rooms: a full-screen 941 x 1672 background each.
-     `box` is the part of the picture (in its pixels) that the stage covers and items are
-     scattered over: what every phone shows between the orders and the tray (the picture is
-     cropped a little at the sides on tall phones). Room units (400 wide, see ROOM_GEO in
+     `box` is the part of the picture (in its pixels) that the stage covers and items sit
+     in: what every phone shows between the orders and the tray (the picture is
+     cropped a little at the sides on tall phones). Room units (400 wide, see ROOM in
      js/rules.js) map onto it, so 1 unit = 1.93 picture px.
      `top` / `bottom` fill any strip of screen the picture doesn't reach. */
-  const picture = (file, top, bottom) => ({ src: `assets/rooms/${file}.jpg`, size: [941, 1672], box: [85, 500, 771, 950], top, bottom });
+  const picture = (file, top, bottom) => ({ src: `assets/rooms/${file}.jpg`, size: [941, 1672], box: [85, 440, 771, 1010], top, bottom });
   const ROOMS = {
     bedroom: picture('bedroom', '#f0a5a4', '#f09e68'),
     livingRoom: picture('living-room', '#dccea7', '#f3a564'),
     kitchen: picture('kitchen', '#f2d392', '#f8aa68'),
     bathroom: picture('bathroom', '#dab3ea', '#b9d6fb'),
+    garden: picture('garden', '#5b4fb5', '#e3e2ff'),
   };
 
   window.ART = { ITEMS, ROOMS };

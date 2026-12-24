@@ -2,20 +2,19 @@
 (function () {
   'use strict';
 
-  // ✏️ Personal touch: shown on the title screen.
-  const DEDICATION = 'Made with love, just for you ♥';
-
   const SAVE_KEY = 'tidynest.save.v1';
   const R = window.TidyRules;
   const { TRAY_SIZE } = R;
   const { ITEMS, ROOMS } = window.ART;
   const LEVELS = window.LEVELS;
+  const GIFT = window.GIFT; // her name, the notes and the letter: js/gift.js
+  const LOOKS = window.TidyCloths.looks;
   const $ = (id) => document.getElementById(id);
 
   /* ---------- save ---------- */
   const save = loadSave();
   function loadSave() {
-    const base = { unlocked: 1, stars: {}, sound: true, hintClosed: false };
+    const base = { unlocked: 1, stars: {}, sound: true, hintClosed: false, letter: false };
     try { return Object.assign(base, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); }
     catch { return base; }
   }
@@ -56,6 +55,7 @@
       win() { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, i * 0.1, 0.4, 'triangle', 0.13)); },
       lose() { [440, 370, 311, 262].forEach((f, i) => tone(f, i * 0.16, 0.32, 'sine', 0.12)); },
       tap() { tone(660, 0, 0.08, 'sine', 0.08); },
+      whisk() { tone(300, 0, 0.3, 'sine', 0.1, 900); },
       blocked() { tone(220, 0, 0.12, 'triangle', 0.1, 180); },
     };
   })();
@@ -65,47 +65,49 @@
   const starImg = (on) => `<img src="${UI(on ? 'star-filled' : 'star-empty')}" alt="">`;
   const badge = (src) => `<img class="badge" src="${src}" alt="">`;
 
+  const picture = (src) => `<svg viewBox="0 0 100 100"><image href="${src}" width="100" height="100"/></svg>`;
+
   /* ---------- screens ---------- */
   function show(id) {
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
     if (id === 'game') {
       fitStage(); // size the room right away, and again once the browser has laid it out
+      layoutTray(true);
       requestAnimationFrame(() => { fitStage(); layoutTray(true); });
+    } else { // scroll the map to the room she is at
+      const grid = $('levelGrid'), tile = grid.children[nextPlayable() - 1];
+      grid.scrollTop = tile.offsetTop - (grid.clientHeight - tile.offsetHeight) / 2;
     }
   }
 
   /* ---------- home ---------- */
   function renderHome() {
-    $('dedication').textContent = DEDICATION;
+    $('dedication').textContent = `Made with love, just for ${GIFT.herName || 'you'} ♥`;
+    $('letterBtn').hidden = !save.letter;
     const grid = $('levelGrid');
     grid.innerHTML = '';
-    const total = LEVELS.length + window.UPCOMING.length;
-    for (let n = 1; n <= total; n++) {
-      const level = LEVELS[n - 1];
-      const name = level ? level.name : window.UPCOMING[n - 1 - LEVELS.length];
+    LEVELS.forEach((level, i) => {
+      const n = i + 1;
       const tile = document.createElement('button');
       tile.className = 'level-tile';
       const unlocked = n <= save.unlocked;
       const stars = save.stars[n] || 0;
       let mark = '';
       if (!unlocked) { tile.classList.add('locked'); mark = badge(UI('node-locked')); }
-      else if (!level) { tile.classList.add('soon'); mark = badge(ITEMS.present.src); }
       else if (!stars) { tile.classList.add('current'); mark = badge(UI('node-open')); }
       else mark = badge(UI('node-done'));
-      tile.innerHTML = `${mark}<div class="num outlined">${n}</div><div class="rname">${level || unlocked ? name : '???'}</div>
-        <div class="stars">${level && stars ? [1, 2, 3].map((i) => starImg(i <= stars)).join('') : ''}</div>`;
+      tile.innerHTML = `${mark}<div class="num outlined">${n}</div><div class="rname">${unlocked ? level.name : '???'}</div>
+        <div class="stars">${stars ? [1, 2, 3].map((k) => starImg(k <= stars)).join('') : ''}</div>`;
       tile.addEventListener('click', () => {
         sfx.tap();
         if (!unlocked) return toast('Tidy the room before it to unlock this one!');
-        if (!level) return toast(`“${name}” is still being decorated… coming soon! 🎁`);
         startLevel(n);
       });
       grid.appendChild(tile);
-    }
+    });
   }
   function nextPlayable() {
-    const n = Math.min(save.unlocked, LEVELS.length);
-    return n;
+    return Math.min(save.unlocked, LEVELS.length);
   }
   function toast(text) {
     openModal({ title: 'Psst!', body: text, buttons: [{ label: 'Okay', icon: 'node-done', onClick: closeModal }] });
@@ -138,20 +140,23 @@
   }
 
   function startLevel(n) {
-    const level = LEVELS[n - 1];
     closeModal();
+    drawBoard(n, R.newGame(LEVELS[n - 1]));
+    state.itemEls.forEach((el) => el.classList.add('drop'));
+  }
+
+  /* Draws the whole room, the orders and the tray from the rules state `g`. It makes a new
+     `state` object, so animations still running for the old one are dropped (they all check
+     that `state` is still theirs). */
+  function drawBoard(n, g) {
+    const level = LEVELS[n - 1], pic = ROOMS[level.room];
     fly.innerHTML = '';
-    const g = R.newGame(level);
-    // safety net for new or edited levels (node tools/check-levels.js does the full check)
-    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) setTimeout(() => {
-      if (!R.solve(level, g.lay, 50000).solvable) console.warn(`Room ${n}: the quick check found no way through. Run: node tools/check-levels.js`);
-    }, 1500);
-    const geo = R.roomGeo(level.room), room = ROOMS[level.room];
-    const pic = typeof room === 'function' ? null : room; // picture rooms fill the whole screen
-    state = { n, level, g, geo, pic, trayEls: [], itemEls: [], cards: [], chains: [], landing: [], over: false };
+    state = { n, level, g, pic, trayEls: [], itemEls: [], cards: [], chains: [], landing: [] };
 
     $('levelNum').textContent = `Room ${n}`;
     $('levelName').textContent = level.name;
+    backdrop.style.background = `url(${pic.src}) center / cover, linear-gradient(${pic.top} 50%, ${pic.bottom} 50%)`;
+    backdropImg.src = pic.src;
 
     const ordersEl = $('orders');
     ordersEl.innerHTML = '';
@@ -162,36 +167,71 @@
       state.cards.push(el);
       state.chains.push(Promise.resolve());
       state.landing.push([]);
-      renderCard(slot, o, 0);
+      if (o) renderCard(slot, o, o.done);
+      else { el.innerHTML = '<div class="order-check"></div>'; el.classList.add('done'); } // nothing left to ask for
     });
 
-    stage.innerHTML = pic ? '' : room();
-    $('game').classList.toggle('picture', !!pic);
-    if (pic) {
-      backdrop.style.background = `linear-gradient(${pic.top} 50%, ${pic.bottom} 50%)`;
-      backdropImg.src = pic.src;
-    }
+    stage.innerHTML = '';
     g.lay.items.forEach((it, i) => {
+      if (g.removed[it.id]) return;
       const d = document.createElement('div');
-      d.className = 'item';
-      d.dataset.id = it.id;
-      d.dataset.rot = it.rot.toFixed(1);
+      d.className = 'item ' + (it.cloth ? 'cloth' : it.pose);
+      const turned = it.cloth ? 'none' : `scaleY(${it.flat}) rotate(${it.rot.toFixed(1)}deg)`;
       Object.assign(d.style, {
-        left: ((it.x - it.s / 2) / geo.w) * 100 + '%',
-        top: ((it.y - it.s * 0.62) / geo.h) * 100 + '%',
-        width: (it.s / geo.w) * 100 + '%',
-        height: (it.s / geo.h) * 100 + '%',
+        left: ((it.cx - it.s / 2) / R.ROOM.w) * 100 + '%',
+        top: ((it.cy - it.s / 2) / R.ROOM.h) * 100 + '%',
+        width: (it.s / R.ROOM.w) * 100 + '%',
+        height: (it.s / R.ROOM.h) * 100 + '%',
         zIndex: 10 + i,
-        transform: `rotate(${it.rot.toFixed(1)}deg)`,
+        transform: turned,
       });
       d.style.setProperty('--d', (0.15 + i * 0.025).toFixed(3) + 's');
-      d.innerHTML = ITEMS[it.type].svg;
+      d.innerHTML = it.cloth ? picture(LOOKS[it.look].src) : ITEMS[it.type].svg;
+      if (it.pose === 'stand') { // a shadow falling to the right from where it touches the ground
+        const w = Math.max(0.46, it.foot.w) * 1.5, shade = document.createElement('i');
+        Object.assign(shade.style, { left: (0.62 + it.foot.x - w / 2) * 100 + '%', top: (0.49 + it.foot.y - w * 0.19) * 100 + '%', width: w * 100 + '%', height: w * 38 + '%' });
+        if (it.foam) { shade.className = 'foam'; d.append(shade); } else d.prepend(shade);
+      }
       stage.appendChild(d);
       state.itemEls[it.id] = d;
     });
-    trayEl.classList.remove('danger');
+
+    for (const id of g.tray) {
+      const t = document.createElement('div');
+      t.className = 'tray-item moving';
+      t.innerHTML = ITEMS[g.lay.items[id].type].svg;
+      fly.appendChild(t);
+      state.trayEls.push({ id, el: t });
+    }
+    renderHelpers();
     show('game');
   }
+
+  /* ---------- helpers ---------- */
+  const helperBtns = [...document.querySelectorAll('.helper')];
+  const HELPER_NAMES = { undo: 'Undo', shuffle: 'Shuffle', putBack: 'Put 3 back' };
+  function renderHelpers() {
+    for (const btn of helperBtns) {
+      const left = state.g.helpers[btn.dataset.helper];
+      btn.disabled = !left;
+      btn.querySelector('.count').textContent = left;
+      btn.setAttribute('aria-label', `${HELPER_NAMES[btn.dataset.helper]}, ${left} left`);
+    }
+  }
+  function useHelper(name) {
+    const { n, g, itemEls } = state;
+    if (!R.help(g, name)) { // nothing to undo, shuffle or put back right now: it costs nothing
+      const btn = helperBtns.find((b) => b.dataset.helper === name);
+      btn.classList.remove('no'); btn.offsetWidth; btn.classList.add('no');
+      return sfx.blocked();
+    }
+    closeModal();
+    drawBoard(n, g);
+    // a little pop for what changed: everything that was shuffled, or what came back
+    state.itemEls.forEach((el, id) => { if (name === 'shuffle' ? !g.lay.items[id].cloth : !itemEls[id]) el.classList.add('back'); });
+    sfx.match();
+  }
+  helperBtns.forEach((btn) => btn.addEventListener('click', () => useHelper(btn.dataset.helper)));
 
   /* ---------- order cards ---------- */
   function renderCard(slot, order, done) {
@@ -200,7 +240,7 @@
     el.dataset.need = order.need;
     el.innerHTML = `<div class="order-icon">${ITEMS[order.type].svg}</div>
       <div class="order-count outlined">${done}/${order.need}</div>
-      <div class="order-check"><svg viewBox="0 0 24 24"><path d="M5 12.5 L10 17 L19 7"/></svg></div>`;
+      <div class="order-check"></div>`;
   }
   function setCount(slot, done) {
     const el = state.cards[slot];
@@ -223,24 +263,30 @@
   }
 
   /* ---------- room ---------- */
-  function nudge(el) {
-    el.classList.remove('nudge'); el.offsetWidth; el.classList.add('nudge');
+  function nudge(el) { // a covered cloth sways, anything else wiggles (css)
+    el.classList.remove('nudge', 'drop', 'back'); el.offsetWidth; el.classList.add('nudge');
     sfx.blocked();
   }
   // take an item out of the room and return a flying copy at the same spot
   function lift(id) {
-    const el = state.itemEls[id];
+    const el = state.itemEls[id], it = state.g.lay.items[id];
     const r = el.getBoundingClientRect();
-    const w = (parseFloat(el.style.width) / 100) * stage.clientWidth;
+    // a cloth flies off as its small folded picture, the size of the other items
+    const w = ((it.cloth ? state.level.itemSize : it.s) / R.ROOM.w) * stage.clientWidth;
     const t = document.createElement('div');
     t.className = 'tray-item';
-    t.innerHTML = ITEMS[state.g.lay.items[id].type].svg;
+    t.innerHTML = ITEMS[it.type].svg;
     Object.assign(t.style, {
       left: r.left + r.width / 2 - w / 2 + 'px', top: r.top + r.height / 2 - w / 2 + 'px',
-      width: w + 'px', height: w + 'px', transform: `rotate(${el.dataset.rot}deg)`,
+      width: w + 'px', height: w + 'px', transform: it.cloth ? 'rotate(0deg) scale(.5)' : el.style.transform,
     });
     fly.appendChild(t);
-    el.remove();
+    if (it.cloth) { // meanwhile the big cloth is whisked away
+      el.classList.remove('nudge', 'drop', 'back');
+      el.classList.add('whisk');
+      setTimeout(() => el.remove(), 400);
+      sfx.whisk();
+    } else el.remove();
     state.itemEls[id] = null;
     return t;
   }
@@ -248,13 +294,8 @@
   /* ---------- tray ---------- */
   function fitStage() {
     if (!state) return;
-    const wrap = $('stageWrap').getBoundingClientRect(), { geo, pic } = state;
-    if (!pic) {
-      const w = Math.max(100, Math.min(wrap.width - 12, (wrap.height - 8) * (geo.w / geo.h)));
-      Object.assign(stage.style, { width: w + 'px', height: w * (geo.h / geo.w) + 'px', top: '0px' });
-      return;
-    }
-    // Picture room: the picture covers the screen (cropped at the sides if needed) and the
+    const wrap = $('stageWrap').getBoundingClientRect(), { pic } = state;
+    // The picture covers the screen (cropped at the sides if needed) and the
     // stage sits over its play area. The play area must fit between the orders and the tray;
     // ideally the picture's bottom edge meets the screen's bottom edge.
     const [bx, by, bw, bh] = pic.box, [iw, ih] = pic.size;
@@ -287,30 +328,14 @@
     });
     trayEl.classList.toggle('danger', state.trayEls.length >= TRAY_SIZE - 1);
   }
-  function takeFromTray(type, count = Infinity) {
-    const group = state.trayEls.filter((x) => x.type === type).slice(0, count);
-    state.trayEls = state.trayEls.filter((x) => !group.includes(x));
-    return group;
-  }
-  function popTrio(group) {
-    const mid = group[1].el.getBoundingClientRect();
-    group.forEach((g) => {
-      g.el.classList.remove('moving');
-      g.el.classList.add('pop');
-      setTimeout(() => g.el.remove(), 320);
-    });
-    sparkles(mid.left + mid.width / 2, mid.top + mid.height / 2);
-    sfx.match();
-    setTimeout(() => { if (state) layoutTray(); }, 90);
-  }
-
   /* ---------- tapping ---------- */
   // Taps are matched to items by their painted outline (the same one the rules use for
   // "covered"), so transparent corners of a picture never catch a tap.
-  stage.addEventListener('pointerdown', (e) => {
+  // (The listener is on the area around the stage: a cloth can hang a little outside the room.)
+  $('stageWrap').addEventListener('pointerdown', (e) => {
     if (!state || state.g.over) return;
     const box = stage.getBoundingClientRect();
-    const id = R.itemAt(state.g, ((e.clientX - box.left) / box.width) * state.geo.w, ((e.clientY - box.top) / box.height) * state.geo.h);
+    const id = R.itemAt(state.g, ((e.clientX - box.left) / box.width) * R.ROOM.w, ((e.clientY - box.top) / box.height) * R.ROOM.h);
     if (id < 0) return;
     e.preventDefault();
     const el = state.itemEls[id];
@@ -320,7 +345,7 @@
   });
 
   function play(events) {
-    const s = state, g = s.g;
+    const s = state;
     for (const ev of events) {
       switch (ev.e) {
         case 'toOrder': {
@@ -340,8 +365,9 @@
           break;
         case 'newOrder': {
           queue(ev.slot, () => swapCard(ev.slot, ev.order));
-          if (ev.pulled) { // matching items waiting in the tray hop into the new order
-            const group = takeFromTray(ev.order.type, ev.pulled);
+          if (ev.order && ev.pulled.length) { // matching items waiting in the tray hop into the new order
+            const group = s.trayEls.filter((x) => ev.pulled.includes(x.id));
+            s.trayEls = s.trayEls.filter((x) => !group.includes(x));
             layoutTray();
             group.forEach((x) => { // lift them out of the tray right away, then fly once the card is ready
               x.el.style.top = parseFloat(x.el.style.top) - x.el.offsetHeight * 0.9 + 'px';
@@ -356,27 +382,20 @@
         case 'toTray': {
           const t = lift(ev.id);
           sfx.pick();
-          s.trayEls.splice(ev.index, 0, { type: g.lay.items[ev.id].type, el: t });
+          s.trayEls.splice(ev.index, 0, { id: ev.id, el: t });
           t.offsetWidth; // commit start position
           t.classList.add('moving');
           t.style.transform = 'rotate(0deg)';
           layoutTray();
           break;
         }
-        case 'trio': {
-          const group = takeFromTray(ev.type);
-          setTimeout(() => state === s && popTrio(group), 250);
-          break;
-        }
         case 'win':
-          s.over = true;
           Promise.all(s.chains)
             .then(() => Promise.all(s.landing.flat()))
             .then(() => wait(350))
             .then(() => state === s && win());
           break;
         case 'lose':
-          s.over = true;
           setTimeout(() => state === s && lose(), 600);
           break;
       }
@@ -422,33 +441,55 @@
     const stars = peak <= 4 ? 3 : peak <= 5 ? 2 : 1;
     save.stars[n] = Math.max(save.stars[n] || 0, stars);
     save.unlocked = Math.max(save.unlocked, n + 1);
+    const isLast = n === LEVELS.length;
+    const note = (GIFT.notes[n] || 'The next room is unlocked!').replace(/</g, '&lt;');
+    if (isLast) save.letter = true;
     writeSave();
     sfx.win();
     confetti();
-    const hasNext = n < LEVELS.length;
     openModal({
       title: 'All Tidy!', art: 'all-tidy',
       body: `<div class="big-stars">${[1, 2, 3].map((i) => starImg(i <= stars)).join('')}</div>
-        ${hasNext ? 'The next room is unlocked!' : 'You tidied every room so far ♥<br>New rooms are on the way…'}`,
+        ${isLast ? 'Every single room is tidy!<br>There’s something here for you…' : note}`,
       buttons: [
         { label: 'Again', icon: 'restart', onClick: () => startLevel(n) },
-        hasNext
-          ? { label: 'Next Room', icon: 'play', main: true, onClick: () => startLevel(n + 1) }
-          : { label: 'Rooms', icon: 'back', main: true, onClick: goHome },
+        isLast
+          ? { label: 'Open', icon: 'heart', main: true, onClick: () => { goHome(); openLetter(); confetti(); } }
+          : { label: 'Next Room', icon: 'play', main: true, onClick: () => startLevel(n + 1) },
       ],
     });
   }
 
   function lose() {
     sfx.lose();
+    // helpers that get her out of a full tray, while there are uses left
+    const rescue = [{ name: 'putBack', icon: 'put-back' }, { name: 'undo', icon: 'undo' }]
+      .filter(({ name }) => state.g.helpers[name])
+      .map(({ name, icon }) => ({ label: HELPER_NAMES[name], icon, main: true, onClick: () => useHelper(name) }));
     openModal({
       title: 'Tray is Full!', art: 'tray-full',
-      body: `<img class="popup-heart" src="${UI('heart')}" alt="">No more room in the tray.<br>Let’s give it another go!`,
+      body: `<img class="popup-heart" src="${UI('heart')}" alt="">No more room in the tray.<br>${rescue.length ? 'A little help?' : 'Let’s give it another go!'}`,
+      rescue,
       buttons: [
         { label: 'Rooms', icon: 'back', onClick: goHome },
-        { label: 'Try Again', icon: 'restart', main: true, onClick: () => startLevel(state.n) },
+        { label: 'Try Again', icon: 'restart', main: !rescue.length, onClick: () => startLevel(state.n) },
       ],
     });
+  }
+
+  /* The letter after the last room. Its words come from js/gift.js, always as plain text. */
+  function openLetter() {
+    const page = document.createElement('div');
+    const add = (text, cls) => {
+      const p = document.createElement('p');
+      p.textContent = text;
+      if (cls) p.className = cls;
+      page.appendChild(p);
+    };
+    if (GIFT.greeting) add(GIFT.greeting, 'dear');
+    GIFT.letter.forEach((line) => add(line));
+    if (GIFT.from) add(GIFT.from, 'from');
+    openModal({ title: 'A letter for you', art: 'letter', body: page, buttons: [{ label: 'Close', icon: 'heart', main: true, onClick: closeModal }] });
   }
 
   function goHome() {
@@ -460,20 +501,28 @@
   }
 
   /* ---------- modal & confetti ---------- */
-  // art: a popup picture with its title drawn in ('all-tidy', 'tray-full'); otherwise a plain
-  // panel with the title on a cloud. Buttons are round picture buttons with a label.
-  function openModal({ title, body, buttons, art }) {
-    $('popup').className = 'popup' + (art ? ' art art-' + art : '');
+  // art: a popup picture with its title drawn in ('all-tidy', 'tray-full'), or the paper 'letter';
+  // otherwise a plain panel with the title on a cloud. body: HTML, or an element. Buttons are
+  // round picture buttons with a label; `rescue` ones get a row of their own above the others.
+  function openModal({ title, body, buttons, art, rescue = [] }) {
+    $('popup').className = 'popup' + (art ? ' art art-' + art : '') + (rescue.length ? ' two-rows' : '');
     $('popupTitle').textContent = title;
-    $('popupBody').innerHTML = body;
+    if (typeof body === 'string') $('popupBody').innerHTML = body;
+    else $('popupBody').replaceChildren(body);
     const box = $('popupButtons');
     box.innerHTML = '';
-    for (const b of buttons) {
-      const btn = document.createElement('button');
-      btn.className = 'round-btn' + (b.main ? ' main' : '');
-      btn.innerHTML = `<img src="${UI(b.icon)}" alt=""><span class="outlined">${b.label}</span>`;
-      btn.addEventListener('click', () => { sfx.tap(); b.onClick(); });
-      box.appendChild(btn);
+    for (const group of [rescue, buttons]) {
+      if (!group.length) continue;
+      const line = document.createElement('div');
+      line.className = 'button-row';
+      for (const b of group) {
+        const btn = document.createElement('button');
+        btn.className = 'round-btn' + (b.main ? ' main' : '');
+        btn.innerHTML = `<img src="${UI(b.icon)}" alt=""><span class="outlined">${b.label}</span>`;
+        btn.addEventListener('click', () => { sfx.tap(); b.onClick(); });
+        line.appendChild(btn);
+      }
+      box.appendChild(line);
     }
     $('modal').hidden = false;
   }
@@ -497,6 +546,7 @@
 
   /* ---------- wiring ---------- */
   $('playBtn').addEventListener('click', () => { sfx.unlock(); sfx.tap(); startLevel(nextPlayable()); });
+  $('letterBtn').addEventListener('click', () => { sfx.tap(); openLetter(); confetti(); });
   $('homeBtn').addEventListener('click', () => { sfx.tap(); goHome(); });
   const soundBtn = $('soundBtn');
   soundBtn.classList.toggle('muted', !save.sound);
@@ -521,4 +571,5 @@
 
   makeSnow();
   renderHome();
+  show('home');
 })();
